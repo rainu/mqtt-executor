@@ -42,6 +42,27 @@ type triggerConfig struct {
 	StateStopped string `json:"stat_off"`
 }
 
+type numberConfig struct {
+	generalConfig
+	CommandTopic string  `json:"cmd_t"`
+	StateTopic   string  `json:"stat_t"`
+	PayloadReset string  `json:"payload_reset"`
+	Min          float64 `json:"min"`
+	Max          float64 `json:"max"`
+	Step         float64 `json:"step"`
+	Unit         string  `json:"unit_of_meas,omitempty"`
+}
+
+type numericSwitchConfig struct {
+	generalConfig
+	CommandTopic string `json:"cmd_t"`
+	StateTopic   string `json:"stat_t"`
+	PayloadOn    string `json:"payload_on"`
+	PayloadOff   string `json:"payload_off"`
+	StateOn      string `json:"state_on"`
+	StateOff     string `json:"state_off"`
+}
+
 type device struct {
 	Name         string   `json:"name,omitempty"`
 	Ids          []string `json:"ids"`
@@ -89,6 +110,18 @@ func (c *Client) PublishDiscoveryConfig(config config.TopicConfigurations) {
 		}
 	}
 
+	//numeric commands (optionally exposed as a stateful 0/1 switch)
+	for _, number := range config.Number {
+		component := "number"
+		payload := c.generateNumberPayload(config.Availability, number)
+		if number.AsSwitch {
+			component = "switch"
+			payload = c.generateNumericSwitchPayload(config.Availability, number)
+		}
+		targetTopic := fmt.Sprintf("%s%s/%s_%s/config", c.TopicPrefix, component, c.DeviceId, friendlyName(number.Name))
+		c.MqttClient.Publish(targetTopic, byte(1), false, payload)
+	}
+
 	//trigger
 	for _, trigger := range config.Trigger {
 		targetTopic := fmt.Sprintf("%sswitch/%s/%s/config", c.TopicPrefix, c.DeviceId, friendlyName(trigger.Name))
@@ -108,7 +141,30 @@ func (c *Client) PublishDiscoveryConfig(config config.TopicConfigurations) {
 }
 
 func friendlyName(name string) string {
-	return strings.Replace(name, " ", "_", -1)
+	// Discovery topic components may contain only ASCII letters, digits,
+	// underscores and hyphens. Keep the original name in the payload.
+	name = strings.NewReplacer(
+		"ä", "ae", "ö", "oe", "ü", "ue", "ß", "ss",
+		"Ä", "Ae", "Ö", "Oe", "Ü", "Ue",
+	).Replace(name)
+	var result strings.Builder
+	separator := false
+	for _, r := range name {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') ||
+			(r >= '0' && r <= '9') || r == '_' || r == '-' {
+			if separator && result.Len() > 0 {
+				result.WriteByte('_')
+			}
+			result.WriteRune(r)
+			separator = false
+		} else {
+			separator = true
+		}
+	}
+	if result.Len() == 0 {
+		return "entity"
+	}
+	return result.String()
 }
 
 func (c *Client) buildDevice() device {
@@ -119,6 +175,50 @@ func (c *Client) buildDevice() device {
 		Model:        runtime.GOOS,
 		Version:      "mqtt-executor",
 	}
+}
+
+func (c *Client) generateNumberPayload(availability *config.Availability, number config.Number) []byte {
+	conf := numberConfig{
+		generalConfig: generalConfig{
+			Name:     number.Name,
+			Icon:     number.Icon,
+			UniqueId: fmt.Sprintf("%s_%s_number", c.DeviceId, friendlyName(number.Name)),
+			Device:   c.buildDevice(),
+		},
+		CommandTopic: number.Topic,
+		StateTopic:   fmt.Sprintf("%s/%s", number.Topic, mqtt.NumberStateSuffix),
+		PayloadReset: mqtt.NumberStateUnknown,
+		Min:          number.Min,
+		Max:          number.Max,
+		Step:         number.Step,
+		Unit:         number.Unit,
+	}
+	addAvailability(&conf.generalConfig, availability)
+	payload, err := json.Marshal(conf)
+	if err != nil {
+		panic(err)
+	}
+	return payload
+}
+
+func (c *Client) generateNumericSwitchPayload(availability *config.Availability, number config.Number) []byte {
+	conf := numericSwitchConfig{
+		generalConfig: generalConfig{
+			Name: number.Name, Icon: number.Icon,
+			UniqueId: fmt.Sprintf("%s_%s_switch", c.DeviceId, friendlyName(number.Name)),
+			Device:   c.buildDevice(),
+		},
+		CommandTopic: number.Topic,
+		StateTopic:   fmt.Sprintf("%s/%s", number.Topic, mqtt.NumberStateSuffix),
+		PayloadOn:    "1", PayloadOff: "0",
+		StateOn: "1", StateOff: "0",
+	}
+	addAvailability(&conf.generalConfig, availability)
+	payload, err := json.Marshal(conf)
+	if err != nil {
+		panic(err)
+	}
+	return payload
 }
 
 func (c *Client) generatePayloadForStatus(availability *config.Availability) []byte {

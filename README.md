@@ -132,3 +132,59 @@ Read the trigger state:
 ```bash
 mosquitto_sub -t tele/+/memory/free
 ```
+
+## Numeric commands (Home Assistant Number)
+
+The optional `number` section accepts **plain numeric** MQTT payloads. With
+`-home-assistant`, each entry is discovered as a Number entity (for example,
+a 0–100% volume slider). The configured `command` receives the validated
+value as its **last, separate argument**. The payload is never interpolated
+into a shell command. `state_command` must print the actual numeric value to
+stdout; it runs at startup and after a successful write. Set
+`state_interval` to also refresh values changed outside Home Assistant.
+
+Example for a PipeWire/PulseAudio user session with `wpctl` available:
+
+```json
+{
+  "number": [{
+    "name": "Volume",
+    "topic": "cmnd/__DEVICE_ID__/volume",
+    "icon": "mdi:volume-high",
+    "unit": "%",
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "state_interval": "10s",
+    "command": {
+      "name": "/bin/sh",
+      "arguments": ["-c", "wpctl set-volume @DEFAULT_AUDIO_SINK@ \"$1%\"", "sh"]
+    },
+    "state_command": {
+      "name": "/bin/sh",
+      "arguments": ["-c", "wpctl get-volume @DEFAULT_AUDIO_SINK@ | awk '{print $2 * 100}'"]
+    }
+  }]
+}
+```
+
+Publish `35` to `cmnd/<device-id>/volume` to request 35%. The observed
+value appears on `cmnd/<device-id>/volume/VALUE`; errors appear on
+`cmnd/<device-id>/volume/ERROR`. On a read failure the value topic publishes
+`UNKNOWN`, which resets the discovered Home Assistant entity to unknown.
+Malformed, non-finite, out-of-range, or off-step requests are rejected without
+running the write command. Write failures do not publish the requested value
+as an observed value.
+
+For boolean controls that need real state feedback, add a `number` entry
+with `"as_switch": true`, `min: 0`, `max: 1`, and `step: 1`. The MQTT
+command and state payloads remain numeric `0`/`1`, but Home Assistant
+discovers a stateful Switch instead of a Number. This keeps mute separate
+from a 0% volume value. For a PipeWire default sink, `wpctl set-mute`
+accepts `0` or `1`, and `wpctl get-volume` includes `[MUTED]` when muted.
+
+The command runs as the `mqtt-executor` process user. For desktop volume
+control that user needs access to the active audio session. Keep command
+topics protected by broker authentication/ACLs; they can execute configured
+programs. Do not retain command messages, or a stale volume request may run
+again after reconnect.
