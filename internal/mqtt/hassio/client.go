@@ -42,6 +42,17 @@ type triggerConfig struct {
 	StateStopped string `json:"stat_off"`
 }
 
+type numberConfig struct {
+	generalConfig
+	CommandTopic string  `json:"cmd_t"`
+	StateTopic   string  `json:"stat_t"`
+	PayloadReset string  `json:"payload_reset"`
+	Min          float64 `json:"min"`
+	Max          float64 `json:"max"`
+	Step         float64 `json:"step"`
+	Unit         string  `json:"unit_of_meas,omitempty"`
+}
+
 type device struct {
 	Name         string   `json:"name,omitempty"`
 	Ids          []string `json:"ids"`
@@ -89,6 +100,13 @@ func (c *Client) PublishDiscoveryConfig(config config.TopicConfigurations) {
 		}
 	}
 
+	//numeric commands
+	for _, number := range config.Number {
+		targetTopic := fmt.Sprintf("%snumber/%s_%s/config", c.TopicPrefix, c.DeviceId, friendlyName(number.Name))
+		payload := c.generateNumberPayload(config.Availability, number)
+		c.MqttClient.Publish(targetTopic, byte(1), false, payload)
+	}
+
 	//trigger
 	for _, trigger := range config.Trigger {
 		targetTopic := fmt.Sprintf("%sswitch/%s/%s/config", c.TopicPrefix, c.DeviceId, friendlyName(trigger.Name))
@@ -119,6 +137,30 @@ func (c *Client) buildDevice() device {
 		Model:        runtime.GOOS,
 		Version:      "mqtt-executor",
 	}
+}
+
+func (c *Client) generateNumberPayload(availability *config.Availability, number config.Number) []byte {
+	conf := numberConfig{
+		generalConfig: generalConfig{
+			Name:     number.Name,
+			Icon:     number.Icon,
+			UniqueId: fmt.Sprintf("%s_%s_number", c.DeviceId, friendlyName(number.Name)),
+			Device:   c.buildDevice(),
+		},
+		CommandTopic: number.Topic,
+		StateTopic:   fmt.Sprintf("%s/%s", number.Topic, mqtt.NumberStateSuffix),
+		PayloadReset: mqtt.NumberStateUnknown,
+		Min:          number.Min,
+		Max:          number.Max,
+		Step:         number.Step,
+		Unit:         number.Unit,
+	}
+	addAvailability(&conf.generalConfig, availability)
+	payload, err := json.Marshal(conf)
+	if err != nil {
+		panic(err)
+	}
+	return payload
 }
 
 func (c *Client) generatePayloadForStatus(availability *config.Availability) []byte {

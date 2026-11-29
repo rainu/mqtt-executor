@@ -17,11 +17,13 @@ var commandExecutor *cmd.CommandExecutor
 var statusWorker mqtt.StatusWorker
 var sensorWorker mqtt.SensorWorker
 var trigger mqtt.Trigger
+var numberWorker mqtt.NumberWorker
 
 func main() {
 	LoadConfig()
 	commandExecutor = cmd.NewCommandExecutor()
 	trigger.Executor = commandExecutor
+	numberWorker.Executor = commandExecutor
 	sensorWorker.Executor = commandExecutor
 
 	//reacting to signals (interrupt)
@@ -35,6 +37,7 @@ func main() {
 	))
 	statusWorker.MqttClient = client
 	trigger.MqttClient = client
+	numberWorker.MqttClient = client
 	sensorWorker.MqttClient = client
 
 	if token := client.Connect(); token.Wait() && token.Error() != nil {
@@ -58,6 +61,7 @@ func main() {
 
 	//register trigger and sensors
 	trigger.Initialise(byte(*Config.SubscribeQOS), byte(*Config.PublishQOS), Config.TopicConfigurations.Trigger)
+	numberWorker.Initialise(byte(*Config.SubscribeQOS), byte(*Config.PublishQOS), Config.TopicConfigurations.Number)
 	sensorWorker.Initialise(byte(*Config.PublishQOS), Config.TopicConfigurations.Sensors())
 
 	// wait for interrupt
@@ -73,6 +77,7 @@ var handleOnConnection = func(client MQTT.Client) {
 
 	zap.L().Info("Reinitialise...")
 	trigger.ReInitialise()
+	numberWorker.ReInitialise()
 }
 
 var handleOnConnectionLost = func(client MQTT.Client, err error) {
@@ -85,7 +90,7 @@ func shutdown(client MQTT.Client) {
 	type closable interface {
 		Close(time.Duration) error
 	}
-	closeables := []closable{&statusWorker, &sensorWorker, &trigger, commandExecutor}
+	closeables := []closable{&statusWorker, &sensorWorker, &trigger, &numberWorker, commandExecutor}
 
 	//most operating systems wait a maximum of 30 seconds
 

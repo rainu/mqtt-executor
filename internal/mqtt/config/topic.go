@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"regexp"
 	"strings"
@@ -13,6 +14,7 @@ import (
 type TopicConfigurations struct {
 	Availability *Availability `json:"availability,omitempty"`
 	Trigger      []Trigger     `json:"trigger"`
+	Number       []Number      `json:"number"`
 	Sensor       []Sensor      `json:"sensor"`
 	MultiSensor  []MultiSensor `json:"multi_sensor"`
 }
@@ -31,6 +33,20 @@ type Trigger struct {
 	Topic   string  `json:"topic"`
 	Icon    string  `json:"icon"`
 	Command Command `json:"command"`
+}
+
+// Number accepts a numeric MQTT payload and reports the observed value.
+type Number struct {
+	Name          string   `json:"name"`
+	Topic         string   `json:"topic"`
+	Icon          string   `json:"icon,omitempty"`
+	Unit          string   `json:"unit,omitempty"`
+	Min           float64  `json:"min"`
+	Max           float64  `json:"max"`
+	Step          float64  `json:"step,omitempty"`
+	Command       Command  `json:"command"`
+	StateCommand  Command  `json:"state_command"`
+	StateInterval Interval `json:"state_interval,omitempty"`
 }
 
 type GeneralSensor struct {
@@ -97,6 +113,9 @@ func LoadTopicConfiguration(configFilePath, deviceId string) (TopicConfiguration
 	for i := range topicConfig.Trigger {
 		topicConfig.Trigger[i].Topic = strings.Replace(topicConfig.Trigger[i].Topic, "__DEVICE_ID__", deviceId, -1)
 	}
+	for i := range topicConfig.Number {
+		topicConfig.Number[i].Topic = strings.Replace(topicConfig.Number[i].Topic, "__DEVICE_ID__", deviceId, -1)
+	}
 	for i := range topicConfig.Sensor {
 		topicConfig.Sensor[i].ResultTopic = strings.Replace(topicConfig.Sensor[i].ResultTopic, "__DEVICE_ID__", deviceId, -1)
 	}
@@ -162,6 +181,52 @@ func (t *TopicConfigurations) validate() error {
 		triggerNames[trigger.Name] = true
 	}
 
+	numberNames := map[string]bool{}
+	commandTopics := map[string]bool{}
+	for _, trigger := range t.Trigger {
+		commandTopics[trigger.Topic] = true
+	}
+	for i := range t.Number {
+		number := &t.Number[i]
+		if number.Step == 0 {
+			number.Step = 1
+		}
+		if err := validateNumber(*number); err != nil {
+			return fmt.Errorf("invalid number (#%d): %w", i, err)
+		}
+		if commandTopics[number.Topic] {
+			return fmt.Errorf("invalid number (#%d): command topic already used", i)
+		}
+		commandTopics[number.Topic] = true
+		if numberNames[number.Name] {
+			return fmt.Errorf("invalid number (#%d): number with this name already exists", i)
+		}
+		numberNames[number.Name] = true
+	}
+
+	return nil
+}
+
+func validateNumber(number Number) error {
+	if number.Name == "" {
+		return errors.New("name must not be empty")
+	}
+	if err := checkTopicName(number.Topic); err != nil {
+		return fmt.Errorf("invalid topic: %w", err)
+	}
+	if math.IsNaN(number.Min) || math.IsInf(number.Min, 0) ||
+		math.IsNaN(number.Max) || math.IsInf(number.Max, 0) || number.Max <= number.Min {
+		return errors.New("max must be greater than min")
+	}
+	if math.IsNaN(number.Step) || math.IsInf(number.Step, 0) || number.Step <= 0 || number.Step > number.Max-number.Min {
+		return errors.New("step must be positive and no greater than range")
+	}
+	if time.Duration(number.StateInterval) < 0 {
+		return errors.New("state_interval must not be negative")
+	}
+	if number.Command.Name == "" || number.StateCommand.Name == "" {
+		return errors.New("command and state_command names must not be empty")
+	}
 	return nil
 }
 
