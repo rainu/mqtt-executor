@@ -42,8 +42,12 @@ func (n *NumberWorker) Initialise(subscribeQOS, publishQOS byte, numbers []confi
 	n.subscribeQOS, n.publishQOS = subscribeQOS, publishQOS
 	n.configs = numbers
 	n.locks = make(map[string]*sync.Mutex, len(numbers))
+	// Populate the map before any callback or worker can read it.
 	for _, number := range numbers {
 		n.locks[number.Topic] = &sync.Mutex{}
+	}
+	for _, number := range numbers {
+		number := number // Bind each asynchronous task to its own config (Go < 1.22).
 		n.subscribe(number)
 		n.startTask(func() { n.runStateLoop(number) })
 	}
@@ -58,6 +62,7 @@ func (n *NumberWorker) subscribe(number config.Number) {
 
 func (n *NumberWorker) ReInitialise() {
 	for _, number := range n.configs {
+		number := number // Also preserve the config for reconnect state reads.
 		n.subscribe(number)
 		n.startTask(func() { n.publishState(number) })
 	}

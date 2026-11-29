@@ -6,6 +6,7 @@ import (
 	"io/ioutil"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -144,4 +145,44 @@ func TestNumberInitialReadAndClose(t *testing.T) {
 	if err := worker.Close(time.Second); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestNumberMultipleInitialAndReconnectStates(t *testing.T) {
+	// The module targets pre-Go-1.22 range semantics. Keep the loop running
+	// before its goroutines so a captured range variable is exposed reliably.
+	previous := runtime.GOMAXPROCS(1)
+	defer runtime.GOMAXPROCS(previous)
+	numbers := []config.Number{
+		{Name: "First", Topic: "test/first", Min: 0, Max: 100, Step: 1,
+			Command:      config.Command{Name: "/bin/true"},
+			StateCommand: config.Command{Name: "/bin/echo", Arguments: []string{"21"}}},
+		{Name: "Second", Topic: "test/second", Min: 0, Max: 100, Step: 1,
+			Command:      config.Command{Name: "/bin/true"},
+			StateCommand: config.Command{Name: "/bin/echo", Arguments: []string{"42"}}},
+	}
+	client := &numberTestClient{}
+	worker := &NumberWorker{Executor: cmd.NewCommandExecutor(), MqttClient: client}
+	worker.Initialise(1, 1, numbers)
+	defer func() {
+		if err := worker.Close(time.Second); err != nil {
+			t.Error(err)
+		}
+	}()
+	check := func(phase string) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			if client.last("test/first/VALUE") == "21" && client.last("test/second/VALUE") == "42" {
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+		t.Fatalf("%s: first=%q second=%q", phase, client.last("test/first/VALUE"), client.last("test/second/VALUE"))
+	}
+	check("initial")
+	client.mu.Lock()
+	client.messages = nil
+	client.mu.Unlock()
+	worker.ReInitialise()
+	check("reconnect")
 }
