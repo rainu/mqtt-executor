@@ -37,7 +37,7 @@ jobs:
         go-arch: [386, amd64, arm, arm64]
         exclude:
           - go-os: windows
-            go-arch: arm64
+            go-arch: arm
     runs-on: ubuntu-latest
     steps:
       - name: Load Release URL File from release job
