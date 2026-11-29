@@ -64,3 +64,23 @@ func TestLocalizedNumberDiscoveryPayload(t *testing.T) {
 		t.Errorf("unique id = %v", payload["uniq_id"])
 	}
 }
+
+func TestNumericSwitchDiscoveryPayload(t *testing.T) {
+	client := Client{DeviceName: "rainu PC", DeviceId: "rainu-pc", TopicPrefix: "homeassistant/"}
+	number := config.Number{Name: "Stumm", Topic: "cmnd/rainu-pc/audio/mute", Min: 0, Max: 1, Step: 1, AsSwitch: true}
+	var payload map[string]interface{}
+	if err := json.Unmarshal(client.generateNumericSwitchPayload(nil, number), &payload); err != nil {
+		t.Fatal(err)
+	}
+	expected := map[string]interface{}{
+		"name": "Stumm", "uniq_id": "rainu-pc_Stumm_switch",
+		"cmd_t": number.Topic, "stat_t": number.Topic + "/VALUE",
+		"payload_on": "1", "payload_off": "0",
+		"state_on": "1", "state_off": "0",
+	}
+	for key, want := range expected {
+		if got := payload[key]; got != want {
+			t.Errorf("%s = %v, want %v", key, got, want)
+		}
+	}
+}

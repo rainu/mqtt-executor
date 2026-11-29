@@ -45,6 +45,7 @@ func TestNumberConfigurationInvalid(t *testing.T) {
 		{"range", func(n *Number) { n.Max = 0 }, "max"},
 		{"step", func(n *Number) { n.Step = -1 }, "step"},
 		{"interval", func(n *Number) { n.StateInterval = Interval(-time.Second) }, "state_interval"},
+		{"switch range", func(n *Number) { n.AsSwitch = true }, "as_switch"},
 		{"write command", func(n *Number) { n.Command.Name = "" }, "command"},
 		{"read command", func(n *Number) { n.StateCommand.Name = "" }, "state_command"},
 	}
@@ -69,5 +70,15 @@ func TestNumberAndTriggerCannotShareTopic(t *testing.T) {
 	}
 	if err := conf.validate(); err == nil || !strings.Contains(err.Error(), "command topic already used") {
 		t.Fatalf("validate = %v", err)
+	}
+}
+
+func TestNumberAsSwitchValid(t *testing.T) {
+	n := Number{
+		Name: "Mute", Topic: "cmnd/device/mute", Min: 0, Max: 1, Step: 1, AsSwitch: true,
+		Command: Command{Name: "set"}, StateCommand: Command{Name: "read"},
+	}
+	if err := validateNumber(n); err != nil {
+		t.Fatal(err)
 	}
 }

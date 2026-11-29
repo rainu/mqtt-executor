@@ -44,6 +44,7 @@ type Number struct {
 	Min           float64  `json:"min"`
 	Max           float64  `json:"max"`
 	Step          float64  `json:"step,omitempty"`
+	AsSwitch      bool     `json:"as_switch,omitempty"`
 	Command       Command  `json:"command"`
 	StateCommand  Command  `json:"state_command"`
 	StateInterval Interval `json:"state_interval,omitempty"`
@@ -223,6 +224,9 @@ func validateNumber(number Number) error {
 	}
 	if time.Duration(number.StateInterval) < 0 {
 		return errors.New("state_interval must not be negative")
+	}
+	if number.AsSwitch && (number.Min != 0 || number.Max != 1 || number.Step != 1) {
+		return errors.New("as_switch requires min=0, max=1 and step=1")
 	}
 	if number.Command.Name == "" || number.StateCommand.Name == "" {
 		return errors.New("command and state_command names must not be empty")

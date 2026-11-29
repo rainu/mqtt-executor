@@ -176,6 +176,13 @@ Malformed, non-finite, out-of-range, or off-step requests are rejected without
 running the write command. Write failures do not publish the requested value
 as an observed value.
 
+For boolean controls that need real state feedback, add a `number` entry
+with `"as_switch": true`, `min: 0`, `max: 1`, and `step: 1`. The MQTT
+command and state payloads remain numeric `0`/`1`, but Home Assistant
+discovers a stateful Switch instead of a Number. This keeps mute separate
+from a 0% volume value. For a PipeWire default sink, `wpctl set-mute`
+accepts `0` or `1`, and `wpctl get-volume` includes `[MUTED]` when muted.
+
 The command runs as the `mqtt-executor` process user. For desktop volume
 control that user needs access to the active audio session. Keep command
 topics protected by broker authentication/ACLs; they can execute configured

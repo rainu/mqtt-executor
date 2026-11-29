@@ -53,6 +53,16 @@ type numberConfig struct {
 	Unit         string  `json:"unit_of_meas,omitempty"`
 }
 
+type numericSwitchConfig struct {
+	generalConfig
+	CommandTopic string `json:"cmd_t"`
+	StateTopic   string `json:"stat_t"`
+	PayloadOn    string `json:"payload_on"`
+	PayloadOff   string `json:"payload_off"`
+	StateOn      string `json:"state_on"`
+	StateOff     string `json:"state_off"`
+}
+
 type device struct {
 	Name         string   `json:"name,omitempty"`
 	Ids          []string `json:"ids"`
@@ -100,10 +110,15 @@ func (c *Client) PublishDiscoveryConfig(config config.TopicConfigurations) {
 		}
 	}
 
-	//numeric commands
+	//numeric commands (optionally exposed as a stateful 0/1 switch)
 	for _, number := range config.Number {
-		targetTopic := fmt.Sprintf("%snumber/%s_%s/config", c.TopicPrefix, c.DeviceId, friendlyName(number.Name))
+		component := "number"
 		payload := c.generateNumberPayload(config.Availability, number)
+		if number.AsSwitch {
+			component = "switch"
+			payload = c.generateNumericSwitchPayload(config.Availability, number)
+		}
+		targetTopic := fmt.Sprintf("%s%s/%s_%s/config", c.TopicPrefix, component, c.DeviceId, friendlyName(number.Name))
 		c.MqttClient.Publish(targetTopic, byte(1), false, payload)
 	}
 
@@ -177,6 +192,26 @@ func (c *Client) generateNumberPayload(availability *config.Availability, number
 		Max:          number.Max,
 		Step:         number.Step,
 		Unit:         number.Unit,
+	}
+	addAvailability(&conf.generalConfig, availability)
+	payload, err := json.Marshal(conf)
+	if err != nil {
+		panic(err)
+	}
+	return payload
+}
+
+func (c *Client) generateNumericSwitchPayload(availability *config.Availability, number config.Number) []byte {
+	conf := numericSwitchConfig{
+		generalConfig: generalConfig{
+			Name: number.Name, Icon: number.Icon,
+			UniqueId: fmt.Sprintf("%s_%s_switch", c.DeviceId, friendlyName(number.Name)),
+			Device:   c.buildDevice(),
+		},
+		CommandTopic: number.Topic,
+		StateTopic:   fmt.Sprintf("%s/%s", number.Topic, mqtt.NumberStateSuffix),
+		PayloadOn:    "1", PayloadOff: "0",
+		StateOn: "1", StateOff: "0",
 	}
 	addAvailability(&conf.generalConfig, availability)
 	payload, err := json.Marshal(conf)
