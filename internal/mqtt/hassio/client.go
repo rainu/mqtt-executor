@@ -126,7 +126,30 @@ func (c *Client) PublishDiscoveryConfig(config config.TopicConfigurations) {
 }
 
 func friendlyName(name string) string {
-	return strings.Replace(name, " ", "_", -1)
+	// Discovery topic components may contain only ASCII letters, digits,
+	// underscores and hyphens. Keep the original name in the payload.
+	name = strings.NewReplacer(
+		"ä", "ae", "ö", "oe", "ü", "ue", "ß", "ss",
+		"Ä", "Ae", "Ö", "Oe", "Ü", "Ue",
+	).Replace(name)
+	var result strings.Builder
+	separator := false
+	for _, r := range name {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') ||
+			(r >= '0' && r <= '9') || r == '_' || r == '-' {
+			if separator && result.Len() > 0 {
+				result.WriteByte('_')
+			}
+			result.WriteRune(r)
+			separator = false
+		} else {
+			separator = true
+		}
+	}
+	if result.Len() == 0 {
+		return "entity"
+	}
+	return result.String()
 }
 
 func (c *Client) buildDevice() device {
