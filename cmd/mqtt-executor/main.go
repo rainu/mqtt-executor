@@ -44,17 +44,6 @@ func main() {
 		zap.L().Fatal("Error while connecting to mqtt broker: %s", zap.Error(token.Error()))
 	}
 
-	//if hassio is enabled -> publish the hassio mqtt-discovery configs
-	if *Config.HomeassistantEnable {
-		haClient := hassio.Client{
-			DeviceName:  *Config.DeviceName,
-			DeviceId:    *Config.DeviceId,
-			TopicPrefix: *Config.HomeassistantTopic,
-			MqttClient:  client,
-		}
-		haClient.PublishDiscoveryConfig(Config.TopicConfigurations)
-	}
-
 	if Config.TopicConfigurations.Availability != nil {
 		statusWorker.Initialise(*Config.TopicConfigurations.Availability)
 	}
@@ -71,6 +60,18 @@ func main() {
 }
 
 var handleOnConnection = func(client MQTT.Client) {
+	// Discovery messages are not retained. Re-publish on every connection,
+	// including reconnects after a broker restart, before the worker guard.
+	if *Config.HomeassistantEnable {
+		haClient := hassio.Client{
+			DeviceName:  *Config.DeviceName,
+			DeviceId:    *Config.DeviceId,
+			TopicPrefix: *Config.HomeassistantTopic,
+			MqttClient:  client,
+		}
+		haClient.PublishDiscoveryConfig(Config.TopicConfigurations)
+	}
+
 	if !trigger.IsInitialised() {
 		return
 	}
