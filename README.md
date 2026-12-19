@@ -87,6 +87,16 @@ Enable the Homeassitant discovery support
 mqtt-executor -broker tcp://127.0.0.1:1883 -config /path/to/config.json -home-assistant
 ```
 
+## Password files
+
+Use `-password-file /run/credentials/mqtt-users/server-master` together with
+`-user server-master` to avoid putting the password in arguments or environment
+variables. Mount the file read-only and restrict its permissions. The file is read
+once at startup; restart the client after changing it. Never combine this option
+with `-password`. Empty, non-regular, oversized (over 64 KiB), or multiline files
+fail closed. One trailing LF or CRLF is removed; spaces and special characters
+are preserved. Host administrators can still access the file and process memory.
+
 ## Trigger command execution
 
 To execute a trigger:

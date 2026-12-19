@@ -7,6 +7,10 @@ import (
 	MQTT "github.com/eclipse/paho.mqtt.golang"
 	internalConf "github.com/rainu/mqtt-executor/internal/mqtt/config"
 	"go.uber.org/zap"
+	"io"
+	"io/ioutil"
+	"os"
+	"strings"
 )
 
 type applicationConfig struct {
@@ -15,6 +19,7 @@ type applicationConfig struct {
 	PublishQOS   *int
 	Username     *string
 	Password     *string
+	PasswordFile *string
 	ClientId     *string
 	DeviceName   *string
 	DeviceId     *string
@@ -40,6 +45,7 @@ func LoadConfig() {
 		PublishQOS:   flag.Int("pub-qos", 1, "The Quality of Service for publishing 0,1,2 (default 1)"),
 		Username:     flag.String("user", "", "The User (optional)"),
 		Password:     flag.String("password", "", "The password (optional)"),
+		PasswordFile: flag.String("password-file", "", "Read password from a file instead of process arguments (optional)"),
 		ClientId:     flag.String("client-id", "mqtt-executor", "The ClientID (optional)"),
 		DeviceName:   flag.String("device-name", fmt.Sprintf("MQTTExecutor - %s", deviceId), "The name of this device (optional)"),
 		DeviceId:     flag.String("device-id", deviceId, "A unique device id (optional)"),
@@ -49,6 +55,27 @@ func LoadConfig() {
 		TopicConfigFile:     flag.String("config", "./config.json", "The topic configuration file"),
 	}
 	flag.Parse()
+
+	var passwordSet, passwordFileSet bool
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "password" {
+			passwordSet = true
+		}
+		if f.Name == "password-file" {
+			passwordFileSet = true
+		}
+	})
+	if passwordSet && passwordFileSet {
+		zap.L().Fatal("Use either -password or -password-file, not both")
+	}
+	if passwordFileSet && *Config.PasswordFile == "" {
+		zap.L().Fatal("Password file path is empty")
+	}
+	password, err := resolvePassword(*Config.Password, *Config.PasswordFile)
+	if err != nil {
+		zap.L().Fatal("Invalid password configuration", zap.Error(err))
+	}
+	*Config.Password = password
 
 	if *Config.Broker == "" {
 		zap.L().Fatal("Broker is missing!")
@@ -102,4 +129,41 @@ func (c *applicationConfig) GetMQTTOpts(
 	opts.SetConnectionLostHandler(onLost)
 
 	return opts
+}
+
+// resolvePassword never includes file contents or filesystem errors in its errors.
+// One final LF or CRLF is accepted for files created with ordinary text tools;
+// leading and trailing spaces are part of the password.
+func resolvePassword(password, path string) (string, error) {
+	if path == "" {
+		return password, nil
+	}
+	if password != "" {
+		return "", fmt.Errorf("password and password-file are mutually exclusive")
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return "", fmt.Errorf("cannot open password file")
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return "", fmt.Errorf("password file must be a regular file")
+	}
+	const maxSize = 65536
+	content, err := ioutil.ReadAll(io.LimitReader(file, maxSize+1))
+	if err != nil {
+		return "", fmt.Errorf("cannot read password file")
+	}
+	if len(content) > maxSize {
+		return "", fmt.Errorf("password file is too large")
+	}
+	value := string(content)
+	if strings.HasSuffix(value, "\n") {
+		value = strings.TrimSuffix(strings.TrimSuffix(value, "\n"), "\r")
+	}
+	if value == "" || strings.ContainsAny(value, "\x00\r\n") {
+		return "", fmt.Errorf("password file must contain one non-empty line")
+	}
+	return value, nil
 }

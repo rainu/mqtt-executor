@@ -46,3 +46,6 @@ jobs:
             BINARY=$BINARY.exe
           fi
           go build -a -installsuffix cgo -o $BINARY -v ./cmd/mqtt-executor/
+      - name: Password-file binary smoke test
+        if: matrix.go-os == 'linux' && matrix.go-arch == 'amd64'
+        run: python3 test/password-file-smoke.py ./mqtt-executor-linux-amd64
